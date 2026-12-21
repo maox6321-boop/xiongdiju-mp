@@ -20,6 +20,9 @@ node server.mjs          # 默认 http://localhost:8080
 
 ## 部署到 Render（免费）
 
+> 🌐 线上地址：<https://xiongdiju-mp.onrender.com>（Render 免费套餐 / Singapore / `PUBLIC_URL` 已配置）。
+> 免费实例闲置约 15 分钟会休眠，首次访问需等 30–60 秒唤醒。
+
 本仓库自带 `render.yaml` 蓝图：
 
 1. 在 Render 新建 Blueprint 并选择本仓库；
