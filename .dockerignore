@@ -1,0 +1,9 @@
+node_modules
+test
+*.log
+.git
+.gitignore
+README.md
+start.bat
+start.sh
+render.yaml
