@@ -1,0 +1,17 @@
+{
+  "name": "xiongdiju-mp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "兄弟局 · 酒桌游戏联机版（手机网页 / 房间号联机）",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
