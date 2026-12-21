@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#13100e">
+<meta name="description" content="兄弟局酒桌游戏联机版：手机网页开房，房间号加入，2–8 人异地同玩，11 款酒桌游戏。">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="兄弟局">
+<title>兄弟局 · 酒桌游戏联机版</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="mp.css">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<div id="app">
+  <div id="root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="netbar" class="netbar hidden" role="alert"><span class="nb-dot"></span><span id="netbarTxt">连接断开，正在重连…</span></div>
+  <div id="sheet" class="sheet hidden" aria-hidden="true">
+    <div class="sheet-backdrop" data-ui="closeSheet"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true">
+      <div class="sheet-head"><div class="sheet-title" id="sheetTitle"></div><button class="sheet-close" type="button" data-ui="closeSheet" aria-label="关闭">✕</button></div>
+      <div class="sheet-body" id="sheetBody"></div>
+    </div>
+  </div>
+  <div id="fx" class="fx-layer" aria-hidden="true"></div>
+</div>
+<script type="module" src="client.mjs"></script>
+</body>
+</html>
