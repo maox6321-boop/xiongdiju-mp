@@ -1,0 +1,16 @@
+# Render 一键部署蓝图（https://render.com/ → New → Blueprint，选中本目录所在仓库）
+# 部署完成后把 Render 给的 https://xxxx.onrender.com 填到 PUBLIC_URL 环境变量里，
+# 大厅里「复制邀请链接 / 怎么让兄弟进来」就会显示公网地址。
+services:
+  - type: web
+    name: xiongdiju-mp
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev --no-audit --no-fund
+    startCommand: node server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: PUBLIC_URL
+        sync: false
