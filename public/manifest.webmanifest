@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "兄弟局 · 酒桌游戏联机版",
+  "short_name": "兄弟局",
+  "description": "每人一部手机，输入同一个房间号就能一起玩的酒桌游戏联机版：2–8 人、24 款游戏。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#13100e",
+  "theme_color": "#13100e",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
