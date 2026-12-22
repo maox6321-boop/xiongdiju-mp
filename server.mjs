@@ -295,6 +295,8 @@ const ctx = {
   toastAll,
   now: () => Date.now()
 };
+// 通用「直接开下一局」时，这几款游戏重新 init 后还要替房主自动点一下开始，否则会停在那里等人
+const NEXT_GAME_AUTO = { hot: 'start', alarm: 'start', liar: 'begin' };
 
 // ---------- WebSocket ----------
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8192 });
@@ -532,6 +534,28 @@ function handleMessage(ws, msg) {
     }
     case 'act': {
       if (room.phase !== 'game' || !room.game) return sendJson(ws, { t: 'error', msg: '当前没有进行中的游戏' });
+      if (msg.a === 'nextGame') {
+        // 通用「直接开下一局」：任意玩家都能点，不用把当前这局在手机上走完，立刻重新 init 开新的一局（罚酒榜分数挂在 players 上，自然保留）
+        const id = room.game.id;
+        const srv = GAME_SRV[id];
+        if (!srv) return;
+        const prev = room.game;
+        clearRoomTimers(room);
+        const ng = srv.init(room, ctx);
+        ng.id = id;
+        // 炸弹传递 / 闹钟炸弹的难度模式，重开时沿用上一局的选择
+        if (typeof prev.mode === 'string' && typeof ng.mode === 'string') ng.mode = prev.mode;
+        room.game = ng;
+        // 需要房主点一下「开始」的游戏（炸弹传递 / 闹钟炸弹点火、大话骰开始摇骰），自动替房主点掉，大家直接进入新一局
+        const auto = NEXT_GAME_AUTO[id];
+        if (auto) {
+          const hostP = room.players.find((x) => x.id === room.hostId) || p;
+          try { srv.action(room, room.game, hostP, { a: auto }, ctx); } catch (e) {}
+        }
+        toastAll(room, '⏭ ' + p.name + ' 直接开了下一局');
+        broadcast(room);
+        return;
+      }
       const srv = GAME_SRV[room.game.id];
       if (!srv) return;
       const res = srv.action(room, room.game, p, msg, ctx);
