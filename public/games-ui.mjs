@@ -5,6 +5,11 @@ import { WHEEL_ITEMS, NEVER_CARDS, ADDWORD_BAN, MONOPOLY_BOARD } from './shared.
 function waitBox(text, extra = '') {
   return `<div class="wait-zone"><span class="wait-dots"><i></i><i></i><i></i></span><span>${text}</span>${extra}</div>`;
 }
+// 内置 AI 主持人播报条（AI 汤主 / AI 拍卖师 / AI 主持 / AI 法官）
+function aiBar(label, msg) {
+  if (!msg) return '';
+  return `<div class="ai-bar"><span class="ai-badge">🤖 ${esc(label)}</span><span class="ai-msg">${esc(msg)}</span></div>`;
+}
 function pickGrid(C, ids, act, argName = 'target') {
   return `<div class="pick-grid">` + ids.map((id) => {
     const p = C.P(id);
@@ -552,7 +557,8 @@ const ucUI = {
   render(C) {
     const g = C.g, me = C.you.id, nm = C.nm;
     const step = ucStepIndex(g.phase);
-    let html = `<div class="uc-steps">` + UC_STEPS.map((s, i) => `<div class="uc-step ${i === step ? 'on' : ''} ${i < step ? 'done' : ''}"><span class="us-dot">${i < step ? '✓' : i + 1}</span><span>${s}</span></div>`).join('') + `</div>`;
+    let html = aiBar('AI 主持', g.ai);
+    html += `<div class="uc-steps">` + UC_STEPS.map((s, i) => `<div class="uc-step ${i === step ? 'on' : ''} ${i < step ? 'done' : ''}"><span class="us-dot">${i < step ? '✓' : i + 1}</span><span>${s}</span></div>`).join('') + `</div>`;
     const roleTxt = (r) => (r === 'spy' ? '卧底' : '平民');
     const lastElimHtml = g.lastElim ? `<div class="uc-last">上一轮出局：${C.chip(g.lastElim.id)} 身份 <b class="role-${g.lastElim.role}">${roleTxt(g.lastElim.role)}</b></div>` : '';
     const logHtml = g.voteLog && g.voteLog.length
@@ -563,11 +569,11 @@ const ucUI = {
       if (!g.yourWord) {
         html += `<div class="panel uc-secret"><div class="uc-eye">🤫</div><div class="uc-sec-title">私密看词</div><div class="uc-sec-sub">用手挡一下屏幕，别让旁边兄弟瞄到</div>
           <button class="btn primary big wide" data-act="revealWord">点我查看我的词</button>
-          <div class="uc-prog">已看词 ${g.readyCount}/${g.alive.length}</div>
+          <div class="uc-prog">已看词 ${g.readyCount}/${g.alive.length} · 全部看完 AI 主持自动开始发言</div>
           ${C.isHost ? `<button class="link-btn" data-act="skipDeal">不等了，直接开始描述</button>` : ''}</div>`;
       } else {
         html += `<div class="uc-word-card deal-in"><div class="uc-wc-label">🤫 你的词是</div><div class="uc-wc-word">${esc(g.yourWord)}</div><div class="uc-wc-note">记住它，别让别人看到。卧底自己也不知道自己是卧底。</div></div>
-          <div class="uc-prog">已看词 ${g.readyCount}/${g.alive.length} · 等其他人看完…</div>
+          <div class="uc-prog">已看词 ${g.readyCount}/${g.alive.length} · 等其他人看完，全部看完 AI 主持自动开始…</div>
           ${C.isHost ? `<button class="btn ghost wide" data-act="skipDeal">不等了，直接开始描述</button>` : ''}`;
       }
       return html;
@@ -602,10 +608,9 @@ const ucUI = {
       html += lastElimHtml;
       html += `<div class="panel"><div class="p-title">🗣️ 发言顺序 · 第 ${g.round} 轮</div>
         <ol class="uc-order">${g.order.map((id) => `<li class="${id === me ? 'me' : ''}">${C.av(id)}<span class="uo-name">${esc(nm(id))}</span>${id === me ? '<span class="tag me">我</span>' : ''}</li>`).join('')}</ol>
-        <p class="mini-note">每人一句话描述自己的词：不能说出词本身，也不能太直白。</p></div>`;
-      html += C.isHost
-        ? `<button class="btn primary big wide" data-act="toVote">全部发言完毕，开始投票 →</button>`
-        : waitBox('等房主发起投票…');
+        <p class="mini-note">每人一句话描述自己的词：不能说出词本身，也不能太直白。AI 主持倒计时结束会自动开始投票。</p></div>`;
+      html += `<button class="btn primary big wide" data-act="toVote">全部发言完毕，开始投票 →</button>`;
+      html += `<p class="mini-note">任意玩家都可以提前结束发言；不点的话，AI 主持到点也会自动开投票。</p>`;
       html += logHtml;
       return html;
     }
@@ -613,7 +618,7 @@ const ucUI = {
     if (g.phase === 'vote') {
       html += peek;
       if (g.notice) html += `<div class="uc-notice">⚖️ ${esc(g.notice)}</div>`;
-      const prog = `<div class="uc-prog">已投票 ${g.votesIn}/${g.totalVoters}（投票内容保密）</div>`;
+      const prog = `<div class="uc-prog">已投票 ${g.votesIn}/${g.totalVoters}（投票内容保密）· 全部投完或 AI 主持倒计时结束自动计票</div>`;
       if (!g.youAlive) {
         html += waitBox('你已经出局，安静看戏…') + prog;
       } else if (g.myVote) {
@@ -623,8 +628,8 @@ const ucUI = {
         html += `<div class="act-zone"><div class="az-title">🗳️ 秘密投票：淘汰谁？</div><div class="az-sub">点选后还要确认一次；投出后不能改票，票数最多者出局</div>${pickGrid(C, targets, 'askVote')}</div>` + prog;
       }
       if (C.isHost && g.votesIn > 0 && g.votesIn < g.totalVoters) {
-        html += `<button class="btn ghost wide" data-act="forceTally">不等了，按已投票数计票</button>`;
-      } else if (C.isHost && g.votesIn >= g.totalVoters) {
+        html += `<button class="btn ghost wide" data-act="forceTally">房主代拍：不等了，按已投票数计票</button>`;
+      } else if (g.votesIn >= g.totalVoters) {
         html += `<div class="mini-note">全部投完会自动计票</div>`;
       }
       html += lastElimHtml + logHtml;
@@ -640,9 +645,8 @@ const ucUI = {
         <div class="ue-votes">以 ${e.votes} 票被投出</div>
       </div>`;
       html += `<div class="uc-alive">还在场：${g.alive.map((id) => C.chip(id)).join('')}</div>`;
-      html += C.isHost
-        ? `<button class="btn primary big wide" data-act="continue">继续描述 → 第 ${g.round + 1} 轮</button>`
-        : waitBox('等房主开启下一轮描述…');
+      html += `<button class="btn primary big wide" data-act="continue">继续描述 → 第 ${g.round + 1} 轮</button>`;
+      html += `<p class="mini-note">AI 主持马上自动进入下一轮；任意玩家也可以点按钮立即继续。</p>`;
       html += logHtml;
       return html;
     }
@@ -1531,40 +1535,52 @@ const soupUI = {
       if (g.phase === 'reveal') Sfx.reveal();
       U.phase = g.phase;
     }
-    if (U.soupRound !== g.round) { U.soupRound = g.round; Sfx.pop(); }
+    if (U.soupRound !== g.round) { U.soupRound = g.round; Sfx.pop(); U.soupQ = ''; U.soupAnsN = 0; }
+    const n = g.answersLog ? g.answersLog.length : 0;
+    if (U.soupAnsN !== n) {
+      if (U.soupAnsN !== undefined && n === U.soupAnsN + 1) Sfx.tick();
+      U.soupAnsN = n;
+    }
+  },
+  ui(C, act) {
+    const g = C.g, U = C.U;
+    if (act === 'soupAsk') {
+      if (g.phase !== 'play') return true;
+      const q = String(U.soupQ || '').trim();
+      if (!q) { C.toast('先输入你想问 AI 汤主的问题'); return true; }
+      C.sendAct('ask', { q });
+      U.soupQ = '';
+      C.rerender();
+      return true;
+    }
+    return false;
   },
   render(C) {
-    const g = C.g, me = C.you.id, nm = C.nm;
+    const g = C.g, nm = C.nm;
     const typeIc = g.type === '微恐' ? '👻' : (g.type === '脑洞' ? '🌀' : '🥣');
     const kindCls = (k) => (k === '是' ? 'yes' : k === '不是' ? 'no' : k === '无关' ? 'na' : 'both');
-    const ansStrip = () => g.answersLog.length
-      ? `<div class="soup-answers">` + g.answersLog.slice(-10).map((a) => `<span class="soup-ans ${kindCls(a.kind)}"><b>${esc(nm(a.by))}</b> 问 → <b>${esc(a.kind)}</b></span>`).join('') + `</div>`
-      : '';
-    let html = `<div class="round-pill">第 ${g.round} 碗 · ${typeIc} ${esc(g.type)}</div>`;
+    let html = `<div class="round-pill">第 ${g.round} 碗 · ${typeIc} ${esc(g.type)} · 🤖 AI 汤主</div>`;
+    html += aiBar('AI 汤主', g.ai);
     html += `<div class="panel soup-surface"><div class="soup-label">🍜 汤面</div><div class="soup-text">${esc(g.surface)}</div></div>`;
+    const qaLog = () => {
+      if (!g.answersLog || !g.answersLog.length) return '';
+      return `<div class="panel soup-log"><div class="p-title">💬 提问记录（最近 ${g.answersLog.length} 条）</div><div class="soup-chat">` + g.answersLog.slice(-16).map((a) => `<div class="soup-row"><div class="soup-q"><b>${esc(nm(a.by))}</b>：${esc(a.q || '')}</div><div class="soup-a"><span class="soup-k ${kindCls(a.kind)}">🤖 ${esc(a.kind)}</span></div></div>`).join('') + `</div></div>`;
+    };
+    const hintsPanel = () => `<div class="panel"><div class="p-title">🔎 已公开的提示（${g.hints.length}/${g.hintsTotal}）</div>` + (g.hints.length ? g.hints.map((h, i) => `<div class="soup-hint"><span class="soup-hnum">${i + 1}</span><span>${esc(h)}</span></div>`).join('') : `<p class="mini-note">还没有人翻提示。线索不够就喝一口换提示吧。</p>`) + `</div>`;
     if (g.phase === 'play') {
-      if (g.isQuestioner) {
-        html += `<div class="panel soup-bottom"><div class="soup-label">🔒 汤底（只有汤主能看到）</div><div class="soup-text">${esc(g.bottom || '')}</div></div>`;
-        html += `<div class="panel"><div class="p-title">🗣️ 回答大家的提问（点一下同步到全场）</div><div class="soup-ans-btns">${['是', '不是', '无关', '是也不是'].map((k) => `<button class="btn big soup-ansbtn ${kindCls(k)}" data-act="answer" data-kind="${k}">${k}</button>`).join('')}</div></div>`;
-        html += `<div class="btn-row two"><button class="btn ghost big" data-act="hint" ${g.hints.length >= g.hintsTotal ? 'disabled' : ''}>${g.hints.length >= g.hintsTotal ? '提示已给完' : `🔎 免费给提示（${g.hints.length}/${g.hintsTotal}）`}</button><button class="btn gold big" data-act="reveal">🎉 揭晓汤底</button></div>`;
-        html += `<button class="link-btn" data-act="swap">换一题（换一碗汤）</button>`;
-      } else {
-        html += `<div class="panel"><div class="p-title">🔎 已公开的提示（${g.hints.length}/${g.hintsTotal}）</div>` + (g.hints.length ? g.hints.map((h, i) => `<div class="soup-hint"><span class="soup-hnum">${i + 1}</span><span>${esc(h)}</span></div>`).join('') : `<p class="mini-note">还没有人翻提示。线索不够就喝一口换提示吧。</p>`) + `</div>`;
-        if (g.hintLog.length) html += `<div class="last-strip">` + g.hintLog.slice(-3).map((h) => `${esc(nm(h.by))} ${h.host ? '免费' : '喝一口'}翻了提示 ${h.n}`).join(' · ') + `</div>`;
-        html += `<button class="btn primary big wide" data-act="hint" ${g.hints.length >= g.hintsTotal ? 'disabled' : ''}>${g.hints.length >= g.hintsTotal ? '提示已全部给出，开动脑筋！' : '🍺 喝一口，换下一条提示'}</button>`;
-        html += `<p class="mini-note">向汤主提问，只能问「是 / 不是」类问题；汤主会在这边同步答案。猜出完整真相就大声喊出来！</p>`;
-      }
-      html += ansStrip();
+      html += `<div class="panel soup-ask"><div class="p-title">🙋 向 AI 汤主提问（只能问「是 / 不是」类问题）</div><div class="soup-input-row"><input class="txt-in" type="text" data-ui="gin" data-k="soupQ" data-enter="soupAsk" maxlength="60" autocomplete="off" placeholder="比如：他是自杀的吗？这件事发生在海上吗？" value="${esc(C.U.soupQ || '')}"><button class="btn primary big soup-send" data-ui="soupAsk">提问</button></div><p class="mini-note">AI 汤主会回答 是 / 不是 / 无关 / 是也不是；提问尽量带上关键词，AI 更好判断。</p></div>`;
+      html += hintsPanel();
+      if (g.hintLog.length) html += `<div class="last-strip">` + g.hintLog.slice(-3).map((h) => `${h.ai ? '🤖 AI 汤主免费' : esc(nm(h.by)) + ' 喝一口'}翻了提示 ${h.n}`).join(' · ') + `</div>`;
+      html += `<button class="btn primary big wide" data-act="hint" ${g.hints.length >= g.hintsTotal ? 'disabled' : ''}>${g.hints.length >= g.hintsTotal ? '提示已全部给出，开动脑筋！' : '🍺 喝一口，换下一条提示'}</button>`;
+      html += qaLog();
+      html += `<div class="btn-row two" style="margin-top:10px"><button class="btn gold big" data-act="reveal">🎉 揭晓汤底</button><button class="btn ghost big" data-act="swap">🔁 换一题</button></div><p class="mini-note">谁推理出完整真相就喊出来！任意玩家都可以点「揭晓汤底」或换题。</p>`;
       return html;
     }
     if (g.phase === 'reveal') {
       html += `<div class="result-card tone-gold deal-in"><div class="rc-kicker">🍜 第 ${g.round} 碗 · ${esc(g.type)} · 汤底揭晓</div><div class="rc-title">${esc(g.title || '')}</div><div class="rc-sub">${esc(g.bottom || '')}</div></div>`;
       if (g.allHints && g.allHints.length) html += `<div class="panel"><div class="p-title">🔎 全部提示</div>${g.allHints.map((h, i) => `<div class="soup-hint"><span class="soup-hnum">${i + 1}</span><span>${esc(h)}</span></div>`).join('')}</div>`;
-      html += ansStrip();
-      if (g.isQuestioner) {
-        html += `<button class="btn gold big wide" data-act="next">下一碗汤 →</button>`;
-        html += `<button class="link-btn" data-act="swap">换一题</button>`;
-      } else html += waitBox('等汤主开下一碗汤…');
+      html += qaLog();
+      html += `<div class="btn-row two"><button class="btn gold big" data-act="next">下一碗汤 →</button><button class="btn ghost big" data-act="swap">🔁 换一题</button></div>`;
       return html;
     }
     return html;
@@ -1572,7 +1588,7 @@ const soupUI = {
 };
 
 // =====================================================================
-// 21. 礼品拍卖会
+// 21. 礼品拍卖会（AI 拍卖师）
 // =====================================================================
 const auctionUI = {
   active(g) { return g.phase === 'bidding' && g.lot && g.lot.leader ? [g.lot.leader] : []; },
@@ -1584,6 +1600,7 @@ const auctionUI = {
     if (U.phase !== g.phase) {
       if (g.phase === 'bidding') Sfx.pop();
       else if (g.phase === 'over') Sfx.win();
+      else if (g.phase === 'gap' && g.lastResult) { if (g.lastResult.winner) Sfx.win(); else Sfx.pop(); }
       U.phase = g.phase; U.price = g.lot ? g.lot.price : 0; U.lotIdx = g.lotIdx;
     } else if (g.phase === 'bidding' && g.lot) {
       if (U.lotIdx !== g.lotIdx) { Sfx.pop(); U.lotIdx = g.lotIdx; U.price = g.lot.price; }
@@ -1609,9 +1626,10 @@ const auctionUI = {
   },
   render(C) {
     const g = C.g, me = C.you.id, nm = C.nm, U = C.U;
-    let html = `<div class="round-pill">🔨 第 ${g.round} 届拍卖会${g.phase === 'prep' ? ` · 已准备 ${g.readyIds.length}/${g.total}` : ''}</div>`;
+    let html = `<div class="round-pill">🔨 第 ${g.round} 届拍卖会${g.phase === 'prep' ? ` · 已准备 ${g.readyIds.length}/${g.total}` : ''} · 🤖 AI 拍卖师</div>`;
+    html += aiBar('AI 拍卖师', g.ai);
     if (g.phase === 'prep') {
-      html += `<div class="panel auc-prep"><div class="p-title">🎁 准备你的拍品</div><p class="mini-note">每人准备一份小礼物或整活承诺（比如「帮全桌倒一周垃圾」）。拍卖时只亮关键词，成交后才揭晓礼物内容！</p>`;
+      html += `<div class="panel auc-prep"><div class="p-title">🎁 准备你的拍品</div><p class="mini-note">每人准备一份小礼物或整活承诺（比如「帮全桌倒一周垃圾」）。拍卖时只亮关键词，成交后才揭晓礼物内容！全员准备好后 AI 拍卖师自动开拍。</p>`;
       if (g.myGift && !U.aucEditing) {
         html += `<div class="auc-mygift"><div class="auc-mg-label">✅ 你的拍品已就位</div><div class="auc-mg-name">🎁 ${esc(g.myGift.name)}</div><div class="auc-mg-kw">🔮 关键词：${esc(g.myGift.kw)}</div><button class="link-btn" data-ui="aucEdit">修改拍品</button></div>`;
       } else {
@@ -1620,8 +1638,8 @@ const auctionUI = {
         html += `<button class="btn primary big wide" data-ui="aucSave">✅ 确定拍品（之后还能改）</button><button class="btn ghost wide" data-act="randomGift" style="margin-top:8px">🎲 随机整活礼物</button>`;
       }
       html += `<div class="tst-prog">` + C.room.players.map((p) => `<span class="ans-chip ${g.readyIds.includes(p.id) ? 'on' : ''}">${C.av(p.id)}<span>${esc(p.name)}</span><span class="ans-mark">${g.readyIds.includes(p.id) ? '✓' : '…'}</span></span>`).join('') + `</div></div>`;
-      if (C.isHost) html += `<button class="btn gold big wide" data-act="begin">🔨 开始拍卖（没准备的自动随机）</button>`;
-      else html += waitBox('等房主开始拍卖… 还没填的赶紧准备');
+      if (C.isHost) html += `<button class="btn ghost wide" data-act="begin">🔨 提前开始拍卖（没准备的自动随机）</button>`;
+      else html += waitBox('等全员准备好，AI 拍卖师会自动开拍… 还没填的赶紧准备');
       return html;
     }
     if (g.phase === 'bidding' && g.lot) {
@@ -1630,17 +1648,26 @@ const auctionUI = {
       const won = !!g.winners[me];
       const leader = lot.leader;
       const maxed = lot.price >= g.maxBid;
-      html += `<div class="result-card tone-gold auc-lot deal-in"><div class="rc-kicker">第 ${g.lotIdx + 1}/${g.totalLots} 件拍品 · 主人：${esc(nm(lot.owner))}</div><div class="auc-kw">${esc(lot.kw)}</div><div class="rc-sub small">神秘拍品 · 成交后才揭晓礼物内容</div></div>`;
+      html += `<div class="result-card tone-gold auc-lot deal-in"><div class="rc-kicker">第 ${g.lotIdx + 1}/${g.totalLots} 件拍品 · 主人：${esc(nm(lot.owner))}</div><div class="auc-kw">${esc(lot.kw)}</div><div class="rc-sub small">神秘拍品 · 成交后才揭晓礼物内容 · 每次加价 1 口</div></div>`;
       html += `<div class="panel auc-now"><div class="auc-price"><span class="auc-price-label">当前最高</span><span class="auc-price-val">${lot.price}<small> 口</small></span></div><div class="auc-leader">${leader ? `领先：<b>${esc(nm(leader))}</b> · 已出价 ${lot.bidCount} 次` : '还没人出价 · 起拍 1 口'}</div>`;
       if (mine) html += waitBox('这是你自己的拍品，不能拍，看兄弟们抢…');
       else if (won) html += waitBox('你已经拍得一件礼物了，把机会留给兄弟…');
-      else if (leader === me) html += `<div class="act-zone done"><div class="az-title">💰 你当前领先：${lot.price} 口</div><div class="az-sub">等兄弟们加价或房主落槌…</div></div>`;
-      else if (maxed) html += `<div class="act-zone done"><div class="az-title">🔨 已封顶 ${g.maxBid} 口</div><div class="az-sub">不能再加价，等房主落槌</div></div>`;
+      else if (leader === me) html += `<div class="act-zone done"><div class="az-title">💰 你当前领先：${lot.price} 口</div><div class="az-sub">等兄弟们加价，AI 拍卖师倒计时后自动落槌…</div></div>`;
+      else if (maxed) html += `<div class="act-zone done"><div class="az-title">🔨 已封顶 ${g.maxBid} 口</div><div class="az-sub">不能再加价，AI 拍卖师马上落槌</div></div>`;
       else if (lot.eligibleIds.includes(me)) html += `<button class="btn primary big wide" data-act="bid">出价 ${lot.price + 1} 口${lot.price + 1 >= g.maxBid ? '（直接封顶）' : '（比最高多 1 口）'}</button>`;
-      else html += waitBox('等房主落槌…');
+      else html += waitBox('等 AI 拍卖师落槌…');
       html += `</div>`;
       if (lot.bids.length) html += `<div class="bid-hist auc-bids">${lot.bids.slice(-8).map((b) => `<span class="bh-item ${b.by === me ? 'me' : ''}">${esc(nm(b.by))}：${b.amount} 口</span>`).join('')}</div>`;
-      if (C.isHost) html += `<button class="btn gold big wide" data-act="hammer">🔨 ${leader ? `落槌成交：${esc(nm(leader))} ${lot.price} 口` : '落槌（无人出价 → 流拍）'}</button>`;
+      if (C.isHost) html += `<button class="btn ghost wide" data-act="hammer">🔨 房主代拍：${leader ? `提前落槌（${esc(nm(leader))} ${lot.price} 口）` : '提前落槌（无人出价 → 流拍）'}</button>`;
+      if (g.history.length) html += `<div class="last-strip">` + g.history.slice(-4).map((h) => `第${h.idx + 1}件：${h.passed ? '流拍' : esc(nm(h.winner)) + ' ' + h.price + ' 口'}`).join(' · ') + `</div>`;
+      return html;
+    }
+    if (g.phase === 'gap') {
+      const lr = g.lastResult;
+      if (lr) {
+        html += `<div class="result-card tone-${lr.winner ? 'gold' : 'warn'} deal-in"><div class="rc-kicker">🔨 第 ${lr.idx + 1}/${g.totalLots} 件拍品 · ${lr.winner ? '成交' : '流拍'}${lr.byAi ? ' · 倒计时落槌' : ''}</div><div class="rc-title">${lr.winner ? `${esc(nm(lr.winner))} 以 ${lr.price} 口拍得！` : '无人出价，流拍'}</div><div class="rc-sub">${lr.winner ? `先喝 ${lr.price} 口，再收下「${esc(lr.name)}」（原主人 ${esc(nm(lr.owner))}）` : `「${esc(lr.name)}」留在原主人 ${esc(nm(lr.owner))} 手里`}</div></div>`;
+      }
+      html += waitBox('🤖 AI 拍卖师正在请出下一件拍品…');
       if (g.history.length) html += `<div class="last-strip">` + g.history.slice(-4).map((h) => `第${h.idx + 1}件：${h.passed ? '流拍' : esc(nm(h.winner)) + ' ' + h.price + ' 口'}`).join(' · ') + `</div>`;
       return html;
     }
@@ -1858,12 +1885,13 @@ const werewolfUI = {
     const roleNm = (r) => WW_NAME[r] || r;
     const phaseLabel = { night: `🌙 第 ${g.round} 夜`, dawn: `🌅 第 ${g.round} 天天亮了`, discuss: `☀️ 第 ${g.round} 天 · 讨论`, vote: `🗳️ 第 ${g.round} 天 · 投票`, reveal: `📢 第 ${g.round} 天 · 投票结果`, hunter: '🔫 猎人开枪', final: '🎉 游戏结束' }[g.phase] || '';
     let html = `<div class="round-pill">${phaseLabel}</div>`;
+    html += aiBar('AI 法官', g.ai);
     html += `<div class="ww-strip"><span class="ww-strip-l">存活 ${g.alive.length}/${g.total}</span><div class="ww-chips">${g.order.map((id) => g.alive.includes(id) ? C.chip(id) : `<span class="tchip ww-out">${C.av(id, 'xs')}<span class="tc-name">${esc(nm(id))}</span></span>`).join('')}</div></div>`;
     if (!g.youAlive && g.phase !== 'final') html += `<div class="uc-notice">👻 你已出局，安静旁观，不能发言和投票</div>`;
     if (g.phase === 'night') {
       if (!g.youAlive) {
         if (g.wolf) html += `<div class="panel ww-night"><div class="p-title">🐺 狼队观战</div><div class="mini-note">主刀狼：${esc(nm(g.wolf.lead))} · 今晚目标：${g.wolf.yourPick ? esc(nm(g.wolf.yourPick)) : '还没选'}</div></div>`;
-        else html += waitBox('🌙 天黑了… 你已出局，安静等待天亮');
+        else html += waitBox('🌙 天黑了… 你已出局，安静等待天亮（AI 法官会自动推进）');
       } else if (g.wolf) {
         const w = g.wolf;
         html += `<div class="panel ww-night ww-wolf"><div class="p-title">🐺 狼人行动</div>`;
@@ -1877,14 +1905,14 @@ const werewolfUI = {
         const s = g.seer;
         html += `<div class="panel ww-night ww-seer"><div class="p-title">🔮 预言家查验</div>`;
         if (s.pick === null) html += `<div class="az-title">选一位玩家，看穿他的身份</div>` + pickGrid(C, s.targets, 'seerCheck');
-        else if (s.result) html += `<div class="result-card tone-${s.result.isWolf ? 'danger' : 'safe'} deal-in"><div class="rc-kicker">🔮 查验结果</div><div class="rc-title">${esc(nm(s.result.target))} 是 ${s.result.isWolf ? '🐺 狼人！' : '👤 好人'}</div></div>` + waitBox('等其他人行动完自动天亮…');
+        else if (s.result) html += `<div class="result-card tone-${s.result.isWolf ? 'danger' : 'safe'} deal-in"><div class="rc-kicker">🔮 查验结果</div><div class="rc-title">${esc(nm(s.result.target))} 是 ${s.result.isWolf ? '🐺 狼人！' : '👤 好人'}</div></div>` + waitBox('等其他人行动完自动天亮（AI 法官会倒计时）…');
         if (s.checks.length) html += `<div class="bid-hist" style="margin-top:10px">` + s.checks.map((c) => `<span class="bh-item ${c.isWolf ? 'me' : ''}">第${c.round}夜：${esc(nm(c.target))} ${c.isWolf ? '🐺 狼' : '👤 好人'}</span>`).join('') + `</div>`;
         html += `</div>`;
       } else if (g.witch) {
         const wi = g.witch;
         html += `<div class="panel ww-night ww-witch"><div class="p-title">🧪 女巫用药</div>`;
         if (wi.done) html += waitBox('今晚你已经行动过了，等其他人…');
-        else if (wi.victim === null) html += waitBox('等狼人先选好目标…');
+        else if (wi.victim === null) html += waitBox('等狼人先选好目标…（AI 法官会倒计时）');
         else {
           html += `<div class="ww-victim">今晚被狼人刀的是：<b>${esc(nm(wi.victim))}</b></div>`;
           if (wi.heal) html += `<button class="btn primary big wide" data-act="witchAct" data-use="heal">💊 用解药救 ${esc(nm(wi.victim))}</button>`;
@@ -1898,7 +1926,7 @@ const werewolfUI = {
       } else {
         html += waitBox('🌙 天黑了，闭眼睡觉… 等狼人、预言家、女巫行动完自动天亮');
       }
-      if (C.isHost) html += `<button class="link-btn" data-act="forceNight">跳过挂机玩家，直接结算天亮</button>`;
+      if (C.isHost) html += `<button class="link-btn" data-act="forceNight">房主帮忙：跳过挂机玩家，直接结算天亮（AI 法官到点也会自动处理）</button>`;
     }
     if (g.phase === 'dawn') {
       const ln = g.lastNight;
@@ -1910,21 +1938,21 @@ const werewolfUI = {
         if (ln.shot) sub += ` · 猎人 ${esc(nm(ln.shot.by))} 临死开枪带走了 ${esc(nm(ln.shot.target))}`;
       }
       html += `<div class="result-card tone-${deaths.length ? 'danger' : 'safe'} deal-in"><div class="rc-kicker">🌅 第 ${g.round} 天天亮了</div><div class="rc-title">${deaths.length ? `昨晚倒牌：${deaths.map((id) => esc(nm(id))).join('、')}` : '昨晚是平安夜'}</div><div class="rc-sub">${sub}${deaths.length ? '<br>（出局者身份暂不公开）' : ''}</div>${deaths.length ? `<div class="rc-targets">${deaths.map((id) => C.chip(id, 'hit')).join('')}</div>` : ''}</div>`;
-      html += C.isHost ? `<button class="btn primary big wide" data-act="toDiscuss">进入白天讨论 →</button>` : waitBox('等房主宣布进入讨论…');
+      html += `<button class="btn primary big wide" data-act="toDiscuss">进入白天讨论 →</button><p class="mini-note">🤖 AI 法官马上自动进入讨论；任意玩家也可以点按钮提前。</p>`;
     }
     if (g.phase === 'discuss') {
-      html += `<div class="panel ww-discuss"><div class="p-title">☀️ 白天讨论 · 第 ${g.round} 天</div><div class="uc-alive">存活 ${g.alive.length} 人：${g.alive.map((id) => C.chip(id)).join('')}</div><p class="mini-note">大家现场讨论：昨晚谁最可疑？发言完由房主发起投票。</p></div>`;
-      html += C.isHost ? `<button class="btn primary big wide" data-act="toVote">开始投票 →</button>` : waitBox('等房主发起投票…');
+      html += `<div class="panel ww-discuss"><div class="p-title">☀️ 白天讨论 · 第 ${g.round} 天</div><div class="uc-alive">存活 ${g.alive.length} 人：${g.alive.map((id) => C.chip(id)).join('')}</div><p class="mini-note">大家现场讨论：昨晚谁最可疑？AI 法官倒计时结束自动开始投票。</p></div>`;
+      html += `<button class="btn primary big wide" data-act="toVote">讨论完了，开始投票 →</button><p class="mini-note">任意存活玩家都可以提前结束讨论；不点的话 AI 法官到点自动开投票。</p>`;
     }
     if (g.phase === 'vote' && g.vote) {
       const v = g.vote;
-      const prog = `<div class="uc-prog">已投票 ${v.votedIds.length}/${v.totalVoters}（投票内容保密）</div>`;
+      const prog = `<div class="uc-prog">已投票 ${v.votedIds.length}/${v.totalVoters}（投票内容保密）· 全部投完或 AI 法官倒计时结束自动计票</div>`;
       if (!g.youAlive) html += waitBox('你已出局，不能投票，安静看戏…') + prog;
       else if (v.myVote !== null) html += `<div class="act-zone done"><div class="az-title">${v.myVote === '' ? '✅ 你已弃票' : `🗳️ 你已投票给 ${esc(nm(v.myVote))}`}</div><div class="az-sub">已保密，不能改票 · 等其他人投完…</div></div>` + prog;
       else {
         html += `<div class="act-zone"><div class="az-title">🗳️ 投票放逐一人</div><div class="az-sub">所有存活玩家同时暗投，全部投完自动公开；不能投自己，也可以弃票</div>${pickGrid(C, v.targets, 'vote')}<button class="btn ghost wide" data-act="vote" data-target="" style="margin-top:10px">弃票（不投任何人）</button></div>` + prog;
       }
-      if (C.isHost && v.votedIds.length > 0 && v.votedIds.length < v.totalVoters) html += `<button class="link-btn" data-act="forceVote">不等了，按已投票数计票</button>`;
+      if (C.isHost && v.votedIds.length > 0 && v.votedIds.length < v.totalVoters) html += `<button class="link-btn" data-act="forceVote">房主帮忙：不等了，按已投票数计票</button>`;
     }
     if (g.phase === 'reveal' && g.voteResult) {
       const vr = g.voteResult;
@@ -1933,15 +1961,15 @@ const werewolfUI = {
       const sub = out ? `身份是 ${roleIc(vr.role)} ${roleNm(vr.role)}${vr.role === 'hunter' ? ' · 猎人可以开枪带走一人' : ''}` : '平票或无人投票时，本轮无人出局';
       html += `<div class="result-card tone-${out ? 'danger' : 'gold'} deal-in"><div class="rc-kicker">📢 第 ${vr.round} 天投票结果</div><div class="rc-title">${title}</div><div class="rc-sub">${sub}</div></div>`;
       html += `<div class="panel"><div class="p-title">🗳️ 票型公开</div><div class="tst-votes">` + vr.counts.map((c) => `<div class="tst-vrow ${out && c.id === vr.eliminated ? 'bad' : ''}"><span class="tst-vname">${C.av(c.id)}<span>${esc(nm(c.id))}</span></span><span class="tst-vpick">${c.voters.length ? c.voters.map((id) => esc(nm(id))).join('、') : '—'}</span><span class="tst-vmark">${c.n} 票</span></div>`).join('') + (vr.abstain.length ? `<div class="last-strip">弃票：${vr.abstain.map((id) => esc(nm(id))).join('、')}</div>` : '') + `</div></div>`;
-      html += C.isHost ? `<button class="btn primary big wide" data-act="continue">天黑请闭眼 → 第 ${g.round + 1} 夜</button>` : waitBox('等房主宣布天黑…');
+      html += `<button class="btn primary big wide" data-act="continue">天黑请闭眼 → 第 ${g.round + 1} 夜</button><p class="mini-note">🤖 AI 法官马上自动进入下一夜；任意玩家也可以点按钮提前。</p>`;
     }
     if (g.phase === 'hunter' && g.hunter) {
       const h = g.hunter;
-      html += `<div class="result-card tone-danger deal-in"><div class="rc-kicker">🔫 猎人开枪</div><div class="rc-title">${esc(nm(h.by))} 亮出猎人身份</div><div class="rc-sub">${h.source === 'night' ? '夜里倒牌，可以带走一名存活玩家' : '被投票放逐，可以带走一名存活玩家'}</div></div>`;
+      html += `<div class="result-card tone-danger deal-in"><div class="rc-kicker">🔫 猎人开枪</div><div class="rc-title">${esc(nm(h.by))} 亮出猎人身份</div><div class="rc-sub">${h.source === 'night' ? '夜里倒牌，可以带走一名存活玩家' : '被投票放逐，可以带走一名存活玩家'} · 超时 AI 法官视为放弃</div></div>`;
       if (h.youAreHunter) html += `<div class="act-zone"><div class="az-title">🎯 选一位存活玩家带走（或放弃）</div>${pickGrid(C, g.alive, 'hunterShoot')}<button class="btn ghost wide" data-act="hunterPass" style="margin-top:10px">放弃开枪</button></div>`;
       else {
-        html += waitBox(`等猎人 <b>${esc(nm(h.by))}</b> 决定…`);
-        if (C.isHost) html += `<button class="link-btn" data-act="hunterPass">猎人掉线了？帮他放弃开枪</button>`;
+        html += waitBox(`等猎人 <b>${esc(nm(h.by))}</b> 决定… AI 法官会倒计时`);
+        if (C.isHost) html += `<button class="link-btn" data-act="hunterPass">房主帮忙：帮猎人放弃开枪</button>`;
       }
     }
     if (g.phase === 'final') {
