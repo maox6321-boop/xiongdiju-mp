@@ -3,7 +3,7 @@ import {
   WHEEL_ITEMS, TRUTH_CARDS, DARE_CARDS, NEVER_CARDS,
   UNDERCOVER_PAIRS, POKER_EFFECTS, POKER_RANK_ORDER, POKER_SUITS,
   TASTE_FOODS, TRUTHLIE_DEFAULTS, INTRO_DEFAULTS, MISMATCH_PAIRS, ADDWORD_BASES, ADDWORD_BAN,
-  IMPRESSION_QUESTIONS, ALARM_QUESTIONS, SOUP_PUZZLES, AUCTION_GIFTS, AUCTION_KEYWORDS,
+  IMPRESSION_QUESTIONS, ALARM_QUESTIONS, SOUP_PUZZLES, SOUP_QA, AUCTION_GIFTS, AUCTION_KEYWORDS,
   WHO_WORDS, MONOPOLY_BOARD, MONOPOLY_CHANCE, MONOPOLY_FATE
 } from './shared.mjs';
 
@@ -14,6 +14,38 @@ const ENV_MS = (k, d) => {
 const T_WHEEL = ENV_MS('T_WHEEL', 4200);
 const T_D789 = ENV_MS('T_D789', 850);
 const T_REV = ENV_MS('T_REV', 1000);
+
+// ---------- 内置 AI 主持人（规则驱动，不依赖外部大模型 / API Key） ----------
+// 海龟汤 AI 汤主、礼品拍卖会 AI 拍卖师、谁是卧底 AI 主持、狼人杀 AI 法官：由服务端定时器自动推进流程
+const AI_MS = {
+  aucStart: ENV_MS('T_AUC_START', 1800),     // 全员准备好后自动开拍
+  aucOpen: ENV_MS('T_AUC_OPEN', 14000),      // 新拍品上场后无人出价的流拍倒计时
+  aucHammer: ENV_MS('T_AUC_HAMMER', 8000),   // 每次加价后的落槌倒计时
+  aucMaxWait: ENV_MS('T_AUC_MAXWAIT', 1800), // 封顶 8 口后自动落槌
+  aucGap: ENV_MS('T_AUC_GAP', 2600),         // 成交结果展示后请出下一件
+  ucDeal: ENV_MS('T_UC_DEAL', 45000),        // 看词超时自动开始
+  ucDiscuss: ENV_MS('T_UC_DISCUSS', 90000),  // 讨论超时自动投票
+  ucVote: ENV_MS('T_UC_VOTE', 45000),        // 投票超时按已投票数计票
+  ucNext: ENV_MS('T_UC_NEXT', 8000),         // 出局结果展示后自动下一轮
+  wwNight: ENV_MS('T_WW_NIGHT', 60000),      // 夜晚超时 AI 法官代为处理
+  wwDawn: ENV_MS('T_WW_DAWN', 14000),        // 天亮播报后自动讨论
+  wwDiscuss: ENV_MS('T_WW_DISCUSS', 120000), // 讨论超时自动投票
+  wwVote: ENV_MS('T_WW_VOTE', 60000),        // 投票超时按已投票数计票
+  wwNext: ENV_MS('T_WW_NEXT', 14000),        // 放逐结果展示后自动天黑
+  wwHunter: ENV_MS('T_WW_HUNTER', 30000)     // 猎人超时视为放弃
+};
+const aiSec = (ms) => Math.max(1, Math.round(ms / 1000));
+// 同一局只允许一个 AI 自动计时器生效：每次 aiLater / aiCancel 都会换掉令牌，旧定时器到点后自动作废
+function aiCancel(g) { g._aiTok = {}; }
+function aiLater(room, g, ctx, ms, fn) {
+  const tok = {};
+  g._aiTok = tok;
+  ctx.later(room, ms, () => {
+    if (g._aiTok !== tok) return;
+    fn();
+    ctx.broadcast(room);
+  });
+}
 
 // ---------- 通用小工具 ----------
 const IDS = (room) => room.players.map((p) => p.id);
@@ -644,7 +676,7 @@ GAME_SRV.truth = {
 };
 
 // =====================================================================
-// 9. 谁是卧底（4–8 人：4–7 人 1 卧底，8 人 2 卧底；各自手机私密看词、各自投票）
+// 9. 谁是卧底（内置 AI 主持：计时、发起投票、计票、下一轮全自动；房主也是普通玩家）
 // =====================================================================
 function ucNew(room) {
   const ids = IDS(room);
@@ -659,7 +691,7 @@ function ucNew(room) {
   return {
     phase: 'deal', round: 1, words, spyCount, roles,
     alive: ids.slice(), order: shuffle(ids), ready: {},
-    votes: {}, voteLog: [], eliminated: null, lastElim: null, notice: '', winner: null, losers: []
+    votes: {}, voteLog: [], eliminated: null, lastElim: null, notice: '', winner: null, losers: [], ai: ''
   };
 }
 function ucFinish(room, g, winner, ctx) {
@@ -711,9 +743,61 @@ function ucTally(room, g, ctx) {
     g.phase = 'reveal';
   }
 }
+// ---------- AI 主持：自动推进 ----------
+function ucAiDeal(room, g, ctx) {
+  g.ai = '🎭 AI 主持已就位！大家先在手机上私密看词（用手挡一下屏幕，别让旁边兄弟瞄到），全部看完自动开始发言；房主也可以点「跳过看词」直接开始。';
+  aiLater(room, g, ctx, AI_MS.ucDeal, () => {
+    if (g.phase !== 'deal') return;
+    g.alive.forEach((id) => { g.ready[id] = true; });
+    ucAiDiscuss(room, g, ctx);
+  });
+}
+function ucAiDiscuss(room, g, ctx) {
+  g.phase = 'discuss';
+  g.votes = {}; g.eliminated = null; g.notice = '';
+  const ord = g.order.filter((id) => g.alive.includes(id));
+  g.ai = '🗣️ 第 ' + g.round + ' 轮发言开始！顺序：' + ord.map((id) => nameOf(room, id)).join(' → ') + '。每人一句话描述自己的词，不能说出词本身，也不能太直白。' + aiSec(AI_MS.ucDiscuss) + ' 秒后自动开始投票，任意玩家可以点「发言完毕，开始投票」提前进入。';
+  aiLater(room, g, ctx, AI_MS.ucDiscuss, () => {
+    if (g.phase !== 'discuss') return;
+    ucAiVote(room, g, ctx);
+  });
+}
+function ucAiVoteArm(room, g, ctx) {
+  aiLater(room, g, ctx, AI_MS.ucVote, () => {
+    if (g.phase !== 'vote') return;
+    if (Object.keys(g.votes).length) { ucTally(room, g, ctx); ucAiAfterTally(room, g, ctx); }
+    else { g.ai = '⏳ 还没人投票，AI 主持再等 ' + aiSec(AI_MS.ucVote) + ' 秒…'; ucAiVoteArm(room, g, ctx); }
+  });
+}
+function ucAiVote(room, g, ctx) {
+  g.phase = 'vote'; g.votes = {}; g.notice = ''; g.eliminated = null;
+  g.ai = '🗳️ 发言结束，投票开始！所有存活玩家同时暗投（不能投自己），全部投完自动公开；' + aiSec(AI_MS.ucVote) + ' 秒后 AI 主持按已投票数计票。';
+  ucAiVoteArm(room, g, ctx);
+}
+function ucAiAfterTally(room, g, ctx) {
+  if (g.phase === 'final') {
+    aiCancel(g);
+    g.ai = g.winner === 'civil' ? '🎉 所有卧底都出局了，平民阵营获胜！全体卧底各喝一口。' : '🕵️ 卧底撑到了最后，卧底阵营获胜！存活的平民各喝一口。';
+    return;
+  }
+  if (g.phase === 'reveal' && g.eliminated) {
+    const e = g.eliminated;
+    g.ai = '📢 第 ' + e.round + ' 轮投票结果：' + nameOf(room, e.id) + ' 以 ' + e.votes + ' 票出局，身份是' + (e.role === 'spy' ? '🕵️ 卧底' : '🙂 平民') + '！' + aiSec(AI_MS.ucNext) + ' 秒后自动进入下一轮描述。';
+    aiLater(room, g, ctx, AI_MS.ucNext, () => {
+      if (g.phase !== 'reveal') return;
+      g.round++;
+      ucAiDiscuss(room, g, ctx);
+    });
+    return;
+  }
+  g.ai = '⚖️ ' + g.notice + '。继续投票，全部投完或时间到自动计票。';
+  ucAiVoteArm(room, g, ctx);
+}
 GAME_SRV.undercover = {
-  init(room) {
-    return ucNew(room);
+  init(room, ctx) {
+    const g = ucNew(room);
+    ucAiDeal(room, g, ctx);
+    return g;
   },
   view(room, g, vid) {
     const all = IDS(room);
@@ -730,7 +814,8 @@ GAME_SRV.undercover = {
       myVote: g.votes[vid] || null,
       youAlive: alive.includes(vid),
       eliminated: g.eliminated, lastElim: g.lastElim,
-      voteLog: g.voteLog, notice: g.notice, winner: g.winner, losers: g.losers || []
+      voteLog: g.voteLog, notice: g.notice, winner: g.winner, losers: g.losers || [],
+      ai: g.ai || ''
     };
     if (g.phase === 'deal') {
       v.yourWord = g.ready[vid] && g.roles[vid] ? g.words[g.roles[vid]] : null;
@@ -748,25 +833,19 @@ GAME_SRV.undercover = {
     if (a === 'revealWord') {
       if (g.phase !== 'deal') return '现在不用看词';
       g.ready[p.id] = true;
-      if (g.alive.every((id) => g.ready[id])) {
-        g.phase = 'discuss';
-      }
+      if (g.alive.every((id) => g.ready[id])) ucAiDiscuss(room, g, ctx);
       return true;
     }
     if (a === 'skipDeal') {
       if (!isHost(room, p)) return '只有房主能跳过看词';
       if (g.phase !== 'deal') return false;
       g.alive.forEach((id) => { g.ready[id] = true; });
-      g.phase = 'discuss';
+      ucAiDiscuss(room, g, ctx);
       return true;
     }
     if (a === 'toVote') {
-      if (!isHost(room, p)) return '只有房主能发起投票';
       if (g.phase !== 'discuss') return '现在还不能投票';
-      g.phase = 'vote';
-      g.votes = {};
-      g.notice = '';
-      g.eliminated = null;
+      ucAiVote(room, g, ctx);
       return true;
     }
     if (a === 'vote') {
@@ -777,7 +856,7 @@ GAME_SRV.undercover = {
       if (t === p.id) return '不能投自己';
       if (!g.alive.includes(t)) return '只能投还在场的兄弟';
       g.votes[p.id] = t;
-      if (g.alive.every((id) => g.votes[id] !== undefined)) ucTally(room, g, ctx);
+      if (g.alive.every((id) => g.votes[id] !== undefined)) { ucTally(room, g, ctx); ucAiAfterTally(room, g, ctx); }
       return true;
     }
     if (a === 'forceTally') {
@@ -785,22 +864,20 @@ GAME_SRV.undercover = {
       if (g.phase !== 'vote') return false;
       if (!Object.keys(g.votes).length) return '还没有人投票';
       ucTally(room, g, ctx);
+      ucAiAfterTally(room, g, ctx);
       return true;
     }
     if (a === 'continue') {
-      if (!isHost(room, p)) return '只有房主能继续下一轮';
       if (g.phase !== 'reveal') return false;
-      g.phase = 'discuss';
       g.round++;
-      g.votes = {};
-      g.eliminated = null;
-      g.notice = '';
+      ucAiDiscuss(room, g, ctx);
       return true;
     }
     if (a === 'restart') {
       if (!isHost(room, p)) return '只有房主能再来一局';
       if (g.phase !== 'final') return false;
       Object.assign(g, ucNew(room));
+      ucAiDeal(room, g, ctx);
       return true;
     }
     return '未知操作';
@@ -1860,24 +1937,53 @@ GAME_SRV.alarm = {
 };
 
 // =====================================================================
-// 20. 海龟汤（汤主掌握汤底，喝一口换提示）
+// 20. 海龟汤（内置 AI 汤主：汤底只在 AI 这里，全员一起提问推理）
 // =====================================================================
+const SOUP_AUTO_HINT_EVERY = 6; // 每累计 6 个提问，AI 汤主免费送一条提示
+// AI 汤主判题：按题库关键词给「是 / 不是 / 无关 / 是也不是」；否定说法（「没有死」）会反向回答
+function soupClassify(pi, q) {
+  const qa = SOUP_QA[pi] || {};
+  const text = String(q || '').replace(/\s+/g, '');
+  const negatedAt = (i) => {
+    const b2 = text.slice(Math.max(0, i - 2), i);
+    const b3 = text.slice(Math.max(0, i - 3), i);
+    if (/(是不是|有没有|会不会|能不能|要不要|是不|有没|是否)$/.test(b3)) return false;
+    return /(没|不|未|非|无)[有是很会能要]?$/.test(b2);
+  };
+  const scan = (arr) => {
+    for (const k of (arr || [])) {
+      const i = text.indexOf(k);
+      if (i >= 0) return { kw: k, neg: negatedAt(i) };
+    }
+    return null;
+  };
+  let h = scan(qa.both);
+  if (h) return { kind: '是也不是', kw: h.kw };
+  h = scan(qa.no);
+  if (h) return { kind: h.neg ? '是' : '不是', kw: h.kw };
+  h = scan(qa.yes);
+  if (h) return { kind: h.neg ? '不是' : '是', kw: h.kw };
+  return { kind: '无关', kw: null };
+}
 GAME_SRV.soup = {
   init(room) {
     const deck = shuffle(range(SOUP_PUZZLES.length));
-    return { phase: 'play', round: 1, deck, pi: deck.pop(), answersLog: [], hintsShown: 0, hintLog: [] };
+    return {
+      phase: 'play', round: 1, deck, pi: deck.pop(), answersLog: [], hintsShown: 0, hintLog: [],
+      ai: '🤖 AI 汤主已就位！汤底只有我知道。直接在输入框里问「是 / 不是」类问题（比如「他是自杀的吗？」），我来回答；卡住了就喝一口换提示。'
+    };
   },
   _load(g, pi) {
     g.pi = pi; g.hintsShown = 0; g.hintLog = []; g.answersLog = []; g.phase = 'play'; g.round++;
+    g.ai = '🍜 第 ' + g.round + ' 碗汤上桌！这一碗的汤底只有 AI 汤主知道，大家开问吧。';
   },
   view(room, g, vid) {
     const pz = SOUP_PUZZLES[g.pi];
-    const isQ = room.hostId === vid;
     const v = {
-      phase: g.phase, round: g.round, isQuestioner: isQ, type: pz.type, surface: pz.s,
+      phase: g.phase, round: g.round, type: pz.type, surface: pz.s, ai: g.ai || '',
       hints: pz.h.slice(0, g.hintsShown), hintsTotal: pz.h.length,
-      hintLog: g.hintLog.slice(-6), answersLog: g.answersLog.slice(-12),
-      bottom: g.phase === 'reveal' || isQ ? pz.b : null
+      hintLog: g.hintLog.slice(-6), answersLog: g.answersLog.slice(-16),
+      bottom: g.phase === 'reveal' ? pz.b : null
     };
     if (g.phase === 'reveal') { v.title = pz.t; v.allHints = pz.h.slice(); }
     return v;
@@ -1885,32 +1991,37 @@ GAME_SRV.soup = {
   action(room, g, p, msg, ctx) {
     const a = msg.a;
     const pz = SOUP_PUZZLES[g.pi];
-    if (a === 'answer') {
-      if (!isHost(room, p)) return '只有汤主能回答';
-      if (g.phase !== 'play') return '已经揭晓汤底了';
-      const k = String(msg.kind || '');
-      if (!['是', '不是', '无关', '是也不是'].includes(k)) return '只能回答：是 / 不是 / 无关 / 是也不是';
-      g.answersLog.push({ by: p.id, kind: k });
-      if (g.answersLog.length > 30) g.answersLog = g.answersLog.slice(-30);
+    if (a === 'ask') {
+      if (g.phase !== 'play') return '已经揭晓汤底了，点「下一碗汤」继续';
+      const q = cleanLine(msg.q, 60);
+      if (!q) return '先输入你想问 AI 汤主的问题（是 / 不是 类）';
+      const r = soupClassify(g.pi, q);
+      g.answersLog.push({ by: p.id, q, kind: r.kind, kw: r.kw || null });
+      if (g.answersLog.length > 40) g.answersLog = g.answersLog.slice(-40);
+      g.ai = '🤖「' + q + '」→ ' + r.kind;
+      if (g.answersLog.length % SOUP_AUTO_HINT_EVERY === 0 && g.hintsShown < pz.h.length) {
+        g.hintsShown++;
+        g.hintLog.push({ by: null, ai: true, n: g.hintsShown, text: pz.h[g.hintsShown - 1] });
+        g.ai = '💡 大家问了不少了，AI 汤主免费送一条提示：' + pz.h[g.hintsShown - 1];
+      }
       return true;
     }
     if (a === 'hint') {
       if (g.phase !== 'play') return '已经揭晓了';
       if (g.hintsShown >= pz.h.length) return '提示已经全部给完啦';
       g.hintsShown++;
-      const free = isHost(room, p);
-      g.hintLog.push({ by: p.id, n: g.hintsShown, host: free, text: pz.h[g.hintsShown - 1] });
-      if (!free) ctx.addScore(room, p.id, 1);
+      g.hintLog.push({ by: p.id, ai: false, n: g.hintsShown, text: pz.h[g.hintsShown - 1] });
+      ctx.addScore(room, p.id, 1);
+      g.ai = '🍺 ' + nameOf(room, p.id) + ' 喝了一口，AI 汤主公开第 ' + g.hintsShown + ' 条提示：' + pz.h[g.hintsShown - 1];
       return true;
     }
     if (a === 'reveal') {
-      if (!isHost(room, p)) return '只有汤主能揭晓汤底';
       if (g.phase !== 'play') return false;
       g.phase = 'reveal';
+      g.ai = '🎉 汤底揭晓！真相是：' + pz.b;
       return true;
     }
     if (a === 'next' || a === 'swap') {
-      if (!isHost(room, p)) return '只有汤主能换题';
       if (a === 'next' && g.phase !== 'reveal') return '先揭晓汤底';
       if (!g.deck.length) g.deck = shuffle(range(SOUP_PUZZLES.length));
       let pi = g.deck.pop();
@@ -1923,12 +2034,17 @@ GAME_SRV.soup = {
 };
 
 // =====================================================================
-// 21. 礼品拍卖会（关键词盲拍，用「喝几口」当筹码）
+// 21. 礼品拍卖会（内置 AI 拍卖师：自动开拍、加价倒计时、自动落槌、请出下一件；房主也是普通竞拍者）
 // =====================================================================
 const AUC_MAX = 8;
 GAME_SRV.auction = {
   init(room) {
-    return { phase: 'prep', round: 1, entries: {}, lots: [], lotIdx: 0, winners: {}, history: [], lot: null, _gi: rndInt(AUCTION_GIFTS.length), _ki: rndInt(AUCTION_KEYWORDS.length) };
+    return {
+      phase: 'prep', round: 1, entries: {}, lots: [], lotIdx: 0, winners: {}, history: [], lot: null,
+      _gi: rndInt(AUCTION_GIFTS.length), _ki: rndInt(AUCTION_KEYWORDS.length),
+      ai: '🔨 AI 拍卖师已就位！大家先在下面填好自己的礼物和玄学关键词，全部准备好后自动开拍（房主也可以提前点开始，没填的自动随机）。',
+      lastResult: null
+    };
   },
   _randGift(g) {
     const gi = g._gi++ % AUCTION_GIFTS.length;
@@ -1942,14 +2058,15 @@ GAME_SRV.auction = {
       readyIds: all.filter((id) => g.entries[id]),
       myGift: g.entries[vid] ? { name: g.entries[vid].name, kw: g.entries[vid].kw } : null,
       totalLots: g.lots.length, lotIdx: g.lotIdx, history: g.history.slice(),
-      winners: Object.assign({}, g.winners), maxBid: AUC_MAX
+      winners: Object.assign({}, g.winners), maxBid: AUC_MAX,
+      ai: g.ai || '', lastResult: g.lastResult || null
     };
     if (g.phase === 'bidding' && g.lot) {
       const lot = g.lot;
       const eligible = all.filter((id) => id !== lot.owner && !g.winners[id]);
       v.lot = {
         owner: lot.owner, kw: lot.kw, price: lot.price, leader: lot.leader,
-        bidCount: lot.bids.length, bids: lot.bids.slice(-8), eligibleIds: eligible
+        bidCount: lot.bids.length, bids: lot.bids.slice(-8), eligibleIds: eligible, name: undefined
       };
     }
     if (g.phase === 'over') {
@@ -1957,9 +2074,62 @@ GAME_SRV.auction = {
     }
     return v;
   },
-  _startLot(room, g) {
+  _afterGift(room, g, ctx, p) {
+    const ready = IDS(room).filter((id) => g.entries[id]).length;
+    const total = IDS(room).length;
+    if (ready >= total) {
+      g.ai = '✅ ' + nameOf(room, p.id) + ' 的拍品已就位，全员准备完毕！' + aiSec(AI_MS.aucStart) + ' 秒后 AI 拍卖师自动开拍（房主也可以提前点开始）。';
+      aiLater(room, g, ctx, AI_MS.aucStart, () => {
+        if (g.phase !== 'prep') return;
+        GAME_SRV.auction._begin(room, g, ctx, true);
+      });
+    } else {
+      g.ai = '✅ ' + nameOf(room, p.id) + ' 的拍品已就位（' + ready + '/' + total + '），还差 ' + (total - ready) + ' 位兄弟，人齐自动开拍。';
+    }
+  },
+  _begin(room, g, ctx, byAi) {
+    IDS(room).forEach((id) => { if (!g.entries[id]) g.entries[id] = this._randGift(g); });
+    g.lots = shuffle(IDS(room)).map((id) => ({ owner: id, name: g.entries[id].name, kw: g.entries[id].kw, price: 0, leader: null, bids: [], winner: null, passed: false }));
+    g.lotIdx = 0; g.winners = {}; g.history = []; g.lastResult = null;
+    g.ai = (byAi ? '⏰ 全员准备完毕，' : '') + '🔨 第 ' + g.round + ' 届拍卖会正式开始！' + g.lots.length + ' 件神秘拍品即将登场，每次加价 1 口，最高 ' + AUC_MAX + ' 口封顶。';
+    this._startLot(room, g, ctx);
+  },
+  _startLot(room, g, ctx) {
     g.lot = g.lots[g.lotIdx];
     g.phase = 'bidding';
+    g.ai = '🔔 第 ' + (g.lotIdx + 1) + '/' + g.lots.length + ' 件拍品上场！主人：' + nameOf(room, g.lot.owner) + ' · 关键词「' + g.lot.kw + '」。起拍 1 口，每次加价 1 口——' + aiSec(AI_MS.aucOpen) + ' 秒内无人出价将流拍！';
+    aiLater(room, g, ctx, AI_MS.aucOpen, () => { GAME_SRV.auction._hammer(room, g, ctx, true); });
+  },
+  _hammer(room, g, ctx, byAi) {
+    if (g.phase !== 'bidding' || !g.lot) return;
+    const lot = g.lot;
+    if (lot.leader) {
+      lot.winner = lot.leader;
+      g.winners[lot.leader] = { lotOwner: lot.owner, name: lot.name, kw: lot.kw, price: lot.price };
+      ctx.addScore(room, lot.leader, lot.price);
+    } else {
+      lot.passed = true;
+    }
+    g.history.push({ idx: g.lotIdx, owner: lot.owner, kw: lot.kw, price: lot.price, winner: lot.winner, passed: lot.passed, name: lot.name });
+    g.lastResult = { idx: g.lotIdx, owner: lot.owner, kw: lot.kw, name: lot.name, price: lot.price, winner: lot.winner, passed: lot.passed, byAi: !!byAi };
+    if (lot.winner) {
+      g.ai = '🔨 ' + (byAi ? '倒计时结束，' : '') + '成交！' + nameOf(room, lot.winner) + ' 出价 ' + lot.price + ' 口拍得「' + lot.name + '」（原主人 ' + nameOf(room, lot.owner) + '）——先喝 ' + lot.price + ' 口，再收下礼物！';
+    } else {
+      g.ai = '🔨 ' + (byAi ? '倒计时结束，' : '') + '无人出价，第 ' + (g.lotIdx + 1) + ' 件拍品流拍！';
+    }
+    g.lotIdx++;
+    if (g.lotIdx >= g.lots.length) {
+      aiCancel(g);
+      g.phase = 'over'; g.lot = null;
+      g.ai = g.ai + ' 🎉 全部拍品拍完，第 ' + g.round + ' 届拍卖会圆满结束！';
+    } else {
+      g.phase = 'gap'; g.lot = null;
+      g.ai = g.ai + ' 稍等片刻，下一件拍品马上登场…';
+      aiLater(room, g, ctx, AI_MS.aucGap, () => {
+        if (g.phase !== 'gap') return;
+        GAME_SRV.auction._startLot(room, g, ctx);
+      });
+    }
   },
   action(room, g, p, msg, ctx) {
     const a = msg.a;
@@ -1969,20 +2139,19 @@ GAME_SRV.auction = {
       const kw = cleanLine(msg.kw, 20);
       if (!name) return '先写一下你的礼物 / 整活承诺是什么';
       g.entries[p.id] = { name, kw: kw || '神秘' };
+      this._afterGift(room, g, ctx, p);
       return true;
     }
     if (a === 'randomGift') {
       if (g.phase !== 'prep') return '拍卖已经开始了';
       g.entries[p.id] = this._randGift(g);
+      this._afterGift(room, g, ctx, p);
       return true;
     }
     if (a === 'begin') {
-      if (!isHost(room, p)) return '只有房主能开始拍卖';
+      if (!isHost(room, p)) return '只有房主能提前开始拍卖';
       if (g.phase !== 'prep') return false;
-      IDS(room).forEach((id) => { if (!g.entries[id]) g.entries[id] = this._randGift(g); });
-      g.lots = shuffle(IDS(room)).map((id) => ({ owner: id, name: g.entries[id].name, kw: g.entries[id].kw, price: 0, leader: null, bids: [], winner: null, passed: false }));
-      g.lotIdx = 0; g.winners = {}; g.history = [];
-      this._startLot(room, g);
+      this._begin(room, g, ctx, false);
       return true;
     }
     if (a === 'bid') {
@@ -1991,36 +2160,29 @@ GAME_SRV.auction = {
       if (lot.owner === p.id) return '这是你自己的礼物，不能拍';
       if (g.winners[p.id]) return '你已经拍得一件礼物了，把机会留给兄弟';
       if (lot.leader === p.id) return '你已经是当前最高价了';
-      if (lot.price >= AUC_MAX) return '已经封顶 ' + AUC_MAX + ' 口，等房主落槌';
+      if (lot.price >= AUC_MAX) return '已经封顶 ' + AUC_MAX + ' 口，等 AI 拍卖师落槌';
       lot.price++;
       lot.leader = p.id;
       lot.bids.push({ by: p.id, amount: lot.price });
+      const maxed = lot.price >= AUC_MAX;
+      g.ai = '💰 ' + nameOf(room, p.id) + ' 出价 ' + lot.price + ' 口！' + (maxed ? '已封顶 ' + AUC_MAX + ' 口，' + aiSec(AI_MS.aucMaxWait) + ' 秒后自动落槌！' : '还有更高的吗？' + aiSec(AI_MS.aucHammer) + ' 秒内无人加价自动落槌。');
+      aiLater(room, g, ctx, maxed ? AI_MS.aucMaxWait : AI_MS.aucHammer, () => { GAME_SRV.auction._hammer(room, g, ctx, true); });
       return true;
     }
     if (a === 'hammer') {
-      if (!isHost(room, p)) return '只有房主能落槌';
+      if (!isHost(room, p)) return '只有房主能代拍落槌';
       if (g.phase !== 'bidding' || !g.lot) return false;
-      const lot = g.lot;
-      if (lot.leader) {
-        lot.winner = lot.leader;
-        g.winners[lot.leader] = { lotOwner: lot.owner, name: lot.name, kw: lot.kw, price: lot.price };
-        ctx.addScore(room, lot.leader, lot.price);
-      } else {
-        lot.passed = true;
-      }
-      g.history.push({ idx: g.lotIdx, owner: lot.owner, kw: lot.kw, price: lot.price, winner: lot.winner, passed: lot.passed, name: lot.name });
-      g.lotIdx++;
-      if (g.lotIdx >= g.lots.length) { g.phase = 'over'; g.lot = null; }
-      else this._startLot(room, g);
+      this._hammer(room, g, ctx, false);
       return true;
     }
     if (a === 'again') {
-      if (!isHost(room, p)) return '只有房主能再来一场';
+      if (!isHost(room, p)) return '只有房主能再开一场';
       if (g.phase !== 'over') return false;
       const round = g.round;
       const n = this.init(room);
       n.round = round + 1;
       Object.assign(g, n);
+      g.ai = '🔨 第 ' + g.round + ' 届拍卖会开始准备！大家填好新拍品，全员准备好后 AI 拍卖师自动开拍。';
       return true;
     }
     return '未知操作';
@@ -2319,7 +2481,7 @@ GAME_SRV.monopoly = {
 };
 
 // =====================================================================
-// 24. 狼人杀（4–8 人简化版：狼人 / 预言家 / 女巫 / 猎人 / 平民，屠城制）
+// 24. 狼人杀（内置 AI 法官：发牌、夜晚计时、天亮播报、讨论计时、计票、下一夜全自动；房主也是普通玩家）
 // =====================================================================
 const WW_ROLE_NAME = { wolf: '狼人', seer: '预言家', witch: '女巫', hunter: '猎人', civil: '平民' };
 const WW_ROLE_ICON = { wolf: '🐺', seer: '🔮', witch: '🧪', hunter: '🔫', civil: '👤' };
@@ -2339,7 +2501,7 @@ function wwNew(room) {
   return {
     round: 0, phase: 'night', roles, alive: ids.slice(), order: ids.slice(),
     night: null, witch: { heal: true, poison: true }, seerLog: [], lastNight: null,
-    votes: {}, voteResult: null, hunterShot: null, _afterHunter: null, winner: null, losers: [], log: []
+    votes: {}, voteResult: null, hunterShot: null, _afterHunter: null, winner: null, losers: [], log: [], ai: ''
   };
 }
 function wwNightReset(room, g) {
@@ -2371,12 +2533,109 @@ function wwFinish(room, g, ctx, winner) {
   g.losers = losers;
   g.hunterShot = null;
   g.votes = {};
+  g.ai = '🎉 游戏结束：' + (winner === 'good' ? '好人阵营' : '狼人阵营') + '获胜！输的一方（' + losers.map((id) => nameOf(room, id)).join('、') + '）各喝一口。';
   ctx.toastAll(room, '🎉 ' + (winner === 'good' ? '好人阵营' : '狼人阵营') + '获胜！输的一方各喝一口');
 }
 function wwAfterDeaths(room, g, ctx, next) {
   const w = wwOutcome(room, g);
   if (w) { wwFinish(room, g, ctx, w); return; }
   g.phase = next === 'dawn' ? 'dawn' : 'reveal';
+}
+// ---------- AI 法官：自动推进 ----------
+function wwArmVote(room, g, ctx) {
+  aiLater(room, g, ctx, AI_MS.wwVote, () => {
+    if (g.phase !== 'vote') return;
+    if (g.alive.some((id) => g.votes[id] !== undefined)) {
+      wwTallyVotes(room, g, ctx);
+    } else {
+      g.ai = '🗳️ 还没人投票，AI 法官再等 ' + aiSec(AI_MS.wwVote) + ' 秒…';
+      wwArmVote(room, g, ctx);
+    }
+  });
+}
+// 按当前阶段设置 AI 法官播报，并挂好下一步自动计时器（同一时刻只有一个 AI 定时器生效）
+function wwAiSync(room, g, ctx) {
+  if (g.phase === 'final') { aiCancel(g); if (!g.ai) g.ai = '🎉 游戏结束！'; return; }
+  if (g.phase === 'night') {
+    g.ai = '🌙 第 ' + g.round + ' 夜：天黑请闭眼——狼人请睁眼选目标，预言家请查验，女巫请用药。' + aiSec(AI_MS.wwNight) + ' 秒内没行动的玩家，AI 法官会自动代为处理。';
+    aiLater(room, g, ctx, AI_MS.wwNight, () => {
+      if (g.phase !== 'night' || !g.night || g.night.resolved) return;
+      const nn = g.night; const notes = [];
+      if (nn.wolfLead && nn.wolfPick === null) {
+        const ts = g.alive.filter((id) => g.roles[id] !== 'wolf');
+        if (ts.length) { nn.wolfPick = ts[rndInt(ts.length)]; notes.push('狼人超时，自动刀了 ' + nameOf(room, nn.wolfPick)); }
+      }
+      if (g.alive.some((id) => g.roles[id] === 'seer') && nn.seerPick === null) {
+        const sid = g.alive.find((id) => g.roles[id] === 'seer');
+        const ts = g.alive.filter((id) => id !== sid);
+        if (ts.length) {
+          const t = ts[rndInt(ts.length)]; const isWolf = g.roles[t] === 'wolf';
+          nn.seerPick = t; nn.seerResult = { target: t, isWolf };
+          g.seerLog.push({ round: g.round, target: t, isWolf });
+          notes.push('预言家超时，自动查验了 ' + nameOf(room, t));
+        }
+      }
+      if (!nn.witchDone) {
+        nn.witchUsed = null; nn.witchTarget = null; nn.witchDone = true;
+        if (g.alive.some((id) => g.roles[id] === 'witch')) notes.push('女巫超时，视为不用药');
+      }
+      wwResolveNight(room, g, ctx);
+      if (notes.length) g.ai = (g.ai || '') + '（⏰ ' + notes.join('；') + '）';
+    });
+    return;
+  }
+  if (g.phase === 'dawn') {
+    const ln = g.lastNight || { deaths: [], saved: false, hadKill: false, shot: null };
+    let txt = ln.deaths.length
+      ? '🌅 第 ' + g.round + ' 天天亮了！昨晚倒牌：' + ln.deaths.map((id) => nameOf(room, id)).join('、') + '（出局者身份暂不公开）。'
+      : '🌅 第 ' + g.round + ' 天天亮了！昨晚是平安夜——' + (ln.saved ? '女巫用解药救回了被刀的人。' : (ln.hadKill ? '被刀的人被救下了。' : '狼人今晚没有刀人。'));
+    if (ln.shot) txt += ' 猎人 ' + nameOf(room, ln.shot.by) + ' 临死开枪带走了 ' + nameOf(room, ln.shot.target) + '。';
+    g.ai = txt + ' ' + aiSec(AI_MS.wwDawn) + ' 秒后自动进入白天讨论（任意玩家也可以点按钮提前进入）。';
+    aiLater(room, g, ctx, AI_MS.wwDawn, () => {
+      if (g.phase !== 'dawn') return;
+      g.phase = 'discuss';
+      wwAiSync(room, g, ctx);
+    });
+    return;
+  }
+  if (g.phase === 'discuss') {
+    g.ai = '☀️ 第 ' + g.round + ' 天白天讨论开始！存活 ' + g.alive.length + ' 人：' + g.alive.map((id) => nameOf(room, id)).join('、') + '。大家现场讨论昨晚谁最可疑，' + aiSec(AI_MS.wwDiscuss) + ' 秒后自动开始投票；任意存活玩家可以点「讨论完了，开始投票」提前进入。';
+    aiLater(room, g, ctx, AI_MS.wwDiscuss, () => {
+      if (g.phase !== 'discuss') return;
+      g.phase = 'vote'; g.votes = {}; g.voteResult = null;
+      wwAiSync(room, g, ctx);
+    });
+    return;
+  }
+  if (g.phase === 'vote') {
+    g.ai = '🗳️ 第 ' + g.round + ' 天投票开始！所有存活玩家同时暗投（不能投自己，也可以弃票），全部投完自动公开；' + aiSec(AI_MS.wwVote) + ' 秒后 AI 法官按已投票数计票。';
+    wwArmVote(room, g, ctx);
+    return;
+  }
+  if (g.phase === 'reveal') {
+    const vr = g.voteResult || { eliminated: null, max: 0 };
+    let txt;
+    if (vr.eliminated) txt = '📢 第 ' + g.round + ' 天投票结果：' + nameOf(room, vr.eliminated) + ' 被放逐，身份是 ' + WW_ROLE_ICON[vr.role] + ' ' + WW_ROLE_NAME[vr.role] + '！';
+    else txt = '📢 第 ' + g.round + ' 天投票结果：' + (vr.max <= 0 ? '全员弃票，无人出局。' : '平票，无人出局。');
+    g.ai = txt + ' ' + aiSec(AI_MS.wwNext) + ' 秒后自动天黑进入第 ' + (g.round + 1) + ' 夜（任意玩家也可以点按钮提前）。';
+    aiLater(room, g, ctx, AI_MS.wwNext, () => {
+      if (g.phase !== 'reveal') return;
+      wwNightReset(room, g);
+      wwAiSync(room, g, ctx);
+    });
+    return;
+  }
+  if (g.phase === 'hunter') {
+    const hs = g.hunterShot;
+    g.ai = '🔫 ' + nameOf(room, hs.by) + ' 倒牌并亮出猎人身份，可以带走一名存活玩家。' + aiSec(AI_MS.wwHunter) + ' 秒内不选视为放弃开枪。';
+    aiLater(room, g, ctx, AI_MS.wwHunter, () => {
+      if (g.phase !== 'hunter' || !g.hunterShot || g.hunterShot.done) return;
+      const by = g.hunterShot.by;
+      wwHunterDone(room, g, ctx, null);
+      g.ai = '⏰ 猎人 ' + nameOf(room, by) + ' 没有开枪，视为放弃。' + (g.ai || '');
+    });
+    return;
+  }
 }
 function wwResolveNight(room, g, ctx) {
   const n = g.night;
@@ -2397,9 +2656,11 @@ function wwResolveNight(room, g, ctx) {
     g.phase = 'hunter';
     g.hunterShot = { by: hunterDead, source: 'night', done: false, target: null };
     g._afterHunter = 'dawn';
+    wwAiSync(room, g, ctx);
     return;
   }
   wwAfterDeaths(room, g, ctx, 'dawn');
+  wwAiSync(room, g, ctx);
 }
 function wwTallyVotes(room, g, ctx) {
   const counts = {};
@@ -2421,15 +2682,17 @@ function wwTallyVotes(room, g, ctx) {
   };
   g.log.push({ round: g.round, type: 'vote', eliminated, role, tie });
   if (g.log.length > 12) g.log = g.log.slice(-12);
-  if (!eliminated) { g.phase = 'reveal'; return; }
+  if (!eliminated) { g.phase = 'reveal'; wwAiSync(room, g, ctx); return; }
   g.alive = g.alive.filter((id) => id !== eliminated);
   if (role === 'hunter' && g.alive.length > 0) {
     g.phase = 'hunter';
     g.hunterShot = { by: eliminated, source: 'vote', done: false, target: null };
     g._afterHunter = 'afterVote';
+    wwAiSync(room, g, ctx);
     return;
   }
   wwAfterDeaths(room, g, ctx, 'afterVote');
+  wwAiSync(room, g, ctx);
 }
 function wwHunterDone(room, g, ctx, target) {
   const hs = g.hunterShot;
@@ -2445,11 +2708,13 @@ function wwHunterDone(room, g, ctx, target) {
   const after = g._afterHunter || 'dawn';
   g._afterHunter = null;
   wwAfterDeaths(room, g, ctx, after);
+  wwAiSync(room, g, ctx);
 }
 GAME_SRV.werewolf = {
-  init(room) {
+  init(room, ctx) {
     const g = wwNew(room);
     wwNightReset(room, g);
+    wwAiSync(room, g, ctx);
     return g;
   },
   view(room, g, vid) {
@@ -2459,7 +2724,7 @@ GAME_SRV.werewolf = {
     const v = {
       round: g.round, phase: g.phase, alive: alive.slice(), order: g.order.slice(), total: IDS(room).length,
       youAlive, myRole, log: g.log.slice(-6), voteResult: g.voteResult, lastNight: g.lastNight,
-      winner: g.winner, losers: g.losers || []
+      winner: g.winner, losers: g.losers || [], ai: g.ai || ''
     };
     if (g.phase === 'final') {
       v.roles = g.roles;
@@ -2562,15 +2827,15 @@ GAME_SRV.werewolf = {
       return true;
     }
     if (a === 'toDiscuss') {
-      if (!isHost(room, p)) return '只有房主能推进流程';
       if (g.phase !== 'dawn') return false;
       g.phase = 'discuss';
+      wwAiSync(room, g, ctx);
       return true;
     }
     if (a === 'toVote') {
-      if (!isHost(room, p)) return '只有房主能发起投票';
-      if (g.phase !== 'discuss') return false;
+      if (g.phase !== 'discuss') return '现在不是讨论阶段';
       g.votes = {}; g.voteResult = null; g.phase = 'vote';
+      wwAiSync(room, g, ctx);
       return true;
     }
     if (a === 'vote') {
@@ -2594,9 +2859,9 @@ GAME_SRV.werewolf = {
       return true;
     }
     if (a === 'continue') {
-      if (!isHost(room, p)) return '只有房主能进入下一夜';
       if (g.phase !== 'reveal') return false;
       wwNightReset(room, g);
+      wwAiSync(room, g, ctx);
       return true;
     }
     if (a === 'again') {
@@ -2604,6 +2869,7 @@ GAME_SRV.werewolf = {
       if (g.phase !== 'final') return false;
       Object.assign(g, wwNew(room));
       wwNightReset(room, g);
+      wwAiSync(room, g, ctx);
       return true;
     }
     return '未知操作';
