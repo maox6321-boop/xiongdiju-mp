@@ -35,6 +35,59 @@ function playerStrip(C, activeIds) {
   }).join('') + `</div>`;
 }
 
+// ---------- 骰盅（大话骰 / 骰子 789 通用）：蓝色骰盅 + 红色「摇」按钮 + 摇动/揭盅动画 ----------
+const CUP_SVG = `<svg class="cup-svg" viewBox="0 0 200 236" aria-hidden="true">
+  <defs>
+    <linearGradient id="xjdCupBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#123f86"/>
+      <stop offset=".14" stop-color="#5aa8f5"/>
+      <stop offset=".32" stop-color="#2f7ad8"/>
+      <stop offset=".58" stop-color="#1f5fbd"/>
+      <stop offset=".84" stop-color="#123f86"/>
+      <stop offset="1" stop-color="#0b2a5c"/>
+    </linearGradient>
+    <linearGradient id="xjdCupFoot" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0f3573"/>
+      <stop offset=".2" stop-color="#3f8ee6"/>
+      <stop offset=".55" stop-color="#1c56ad"/>
+      <stop offset="1" stop-color="#0b2a5c"/>
+    </linearGradient>
+    <radialGradient id="xjdCupIn" cx=".42" cy=".3" r=".9">
+      <stop offset="0" stop-color="#f2e8d2"/>
+      <stop offset=".55" stop-color="#cdbb98"/>
+      <stop offset="1" stop-color="#8a785b"/>
+    </radialGradient>
+    <linearGradient id="xjdCupTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a6fca"/>
+      <stop offset="1" stop-color="#0f3573"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="100" cy="226" rx="84" ry="8" fill="rgba(0,0,0,.5)"/>
+  <path d="M36 40 C35 106 32 158 22 194 C50 212 150 212 178 194 C168 158 165 106 164 40 Z" fill="url(#xjdCupBody)"/>
+  <path d="M46 54 C45 104 42 148 33 182" fill="none" stroke="rgba(190,225,255,.5)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M157 56 C158 104 161 148 169 180" fill="none" stroke="rgba(8,28,64,.45)" stroke-width="4" stroke-linecap="round"/>
+  <ellipse cx="100" cy="204" rx="88" ry="17" fill="url(#xjdCupFoot)"/>
+  <ellipse cx="100" cy="200" rx="84" ry="14" fill="none" stroke="rgba(160,210,255,.35)" stroke-width="2"/>
+  <path d="M66 92 C66 80 80 72 100 72 C120 72 134 80 134 92 L134 150 C134 162 120 170 100 170 C80 170 66 162 66 150 Z" fill="url(#xjdCupIn)" stroke="#0b2a5c" stroke-width="5"/>
+  <path d="M74 98 C74 88 85 82 100 82 C115 82 126 88 126 98" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="3" stroke-linecap="round"/>
+  <ellipse cx="100" cy="40" rx="64" ry="15" fill="url(#xjdCupTop)"/>
+  <ellipse cx="100" cy="39" rx="55" ry="10.5" fill="url(#xjdCupIn)"/>
+</svg>`;
+function cupStage({ state = 'idle', inner = '', caption = '', hint = '', btn = '' } = {}) {
+  // state: idle 待摇 | shaking 摇动中 | lifted 揭盅（骰盅掀到一边，露出 inner 里的骰子）
+  const rattle = `<div class="cup-rattle">${dieHtml(5, 'die-xs')}${dieHtml(3, 'die-xs')}</div>`;
+  return `<div class="cup-stage cup-${state}">
+    <div class="cup-scene">
+      <div class="cup-figure">${CUP_SVG}${rattle}</div>
+      ${state === 'lifted' ? `<div class="cup-out">${inner}</div>` : ''}
+    </div>
+    ${caption ? `<div class="cup-caption">${caption}</div>` : ''}
+    ${btn ? `<div class="cup-ctrl">${btn}</div>` : ''}
+    ${hint ? `<div class="cup-hint">${hint}</div>` : ''}
+  </div>`;
+}
+const SHAKE_BTN = `<button class="shake-btn" data-act="roll" aria-label="摇骰子">摇</button>`;
+
 // =====================================================================
 // 1. 命运转盘
 // =====================================================================
@@ -258,31 +311,28 @@ const dice789UI = {
     const nx = nextP(C.room, g.turn, 1);
     if (g.phase === 'ready') {
       return `<div class="panel d789-idle">
-        <div class="dice-row"><div class="die unknown die-lg">?</div><div class="die unknown die-lg">?</div></div>
         <div class="d789-tip">摇两粒骰子：<b>7</b> 加酒 · <b>8</b> 半杯 · <b>9</b> 一杯 · <b>对子点将</b>（双 1 一杯 / 其他对子半杯）</div>
         ${g.turn === me
-          ? `<div class="act-zone"><div class="az-title">🎲 轮到你了</div><button class="btn primary big wide" data-act="roll">摇骰子</button></div>`
-          : waitBox(`等 <b>${esc(nm(g.turn))}</b> 摇骰子…`)}
+          ? cupStage({ state: 'idle', caption: '🎲 轮到你了', btn: SHAKE_BTN, hint: '点红色「摇」按钮，摇两粒骰子' })
+          : cupStage({ state: 'idle', caption: `等 <b>${esc(nm(g.turn))}</b> 摇骰子…` })}
       </div>`;
     }
     if (g.phase === 'rolling') {
-      return `<div class="panel d789-idle">
-        <div class="dice-row shake"><div class="die unknown die-lg rolling">🎲</div><div class="die unknown die-lg rolling">🎲</div></div>
-        <div class="wait-zone big">${esc(nm(g.turn))} 的骰子飞舞中…</div>
-      </div>`;
+      return `<div class="panel d789-idle">${cupStage({ state: 'shaking', caption: `${esc(nm(g.turn))} 的骰子飞舞中…`, hint: '骰盅摇一摇，马上揭晓' })}</div>`;
     }
     const o = g.outcome || {};
-    const diceRow = `<div class="dice-row deal-in">${(g.dice || []).map((d) => dieHtml(d, 'die-lg')).join('')}</div>`;
+    const diceRow = `<div class="dice-row">${(g.dice || []).map((d) => dieHtml(d, 'die-lg')).join('')}</div>`;
+    const cupLifted = cupStage({ state: 'lifted', inner: diceRow });
     if (g.phase === 'pick') {
       const targets = C.room.players.filter((p) => p.id !== g.turn).map((p) => p.id);
       return `<div class="panel d789-res">
-        ${diceRow}
+        ${cupLifted}
         <div class="result-card tone-gold"><div class="rc-kicker">🎯 ${esc(o.title || '')}</div><div class="rc-sub">${esc(o.desc || '')}</div></div>
         ${g.turn === me ? `<div class="act-zone"><div class="az-title">选一位兄弟（不能选自己）：</div>${pickGrid(C, targets, 'pickTarget')}</div>` : waitBox(`等 <b>${esc(nm(g.turn))}</b> 点将…`)}
       </div>`;
     }
     return `<div class="panel d789-res">
-      ${diceRow}
+      ${cupLifted}
       <div class="result-card tone-${o.tone || 'safe'} deal-in">
         <div class="rc-title">${esc(o.title || '')}</div>
         <div class="rc-sub">${esc(o.desc || '')}</div>
@@ -692,6 +742,32 @@ const liarUI = {
       U.hideDice = false;
       U.bid = null;
     }
+    // 骰盅：服务端一收到 roll 就返回点数，这里补一段本地的摇盅动画（约 0.95 秒）再揭盅亮出自己的骰子
+    if (g.phase === 'roll') {
+      if (U.cupRound !== g.round) {
+        // 新的一轮摇骰（或刚进入摇骰阶段）：已经摇过的（例如刷新重连）直接揭盅，不再摇一遍
+        U.cupRound = g.round;
+        U.wasRolled = !!g.yourRolled;
+        U.cup = g.yourRolled ? 'lifted' : 'idle';
+      }
+      if (!g.yourRolled) {
+        U.wasRolled = false;
+        U.cup = 'idle';
+      } else if (!U.wasRolled) {
+        U.wasRolled = true;
+        U.cup = 'shaking';
+        Sfx.dice();
+        if (U.cupTimer) clearTimeout(U.cupTimer);
+        U.cupTimer = setTimeout(() => {
+          U.cupTimer = null;
+          if (U.cup === 'shaking') { U.cup = 'lifted'; Sfx.reveal(); C.rerender(); }
+        }, 950);
+        C.rerender();
+      }
+    } else if (U.cupTimer) {
+      clearTimeout(U.cupTimer);
+      U.cupTimer = null;
+    }
     if (C.sheet && C.sheet.type === 'bid' && (g.phase !== 'bid' || g.current !== C.you.id)) C.closeSheet();
     if (C.sheet && C.sheet.type === 'askOpen' && g.phase !== 'bid') C.closeSheet();
   },
@@ -779,9 +855,12 @@ const liarUI = {
       const chips = C.room.players.map((p) => `<span class="ans-chip ${rolled.includes(p.id) ? 'on' : ''}">${C.av(p.id)}<span>${esc(p.name)}</span><span class="ans-mark">${rolled.includes(p.id) ? '✓' : '…'}</span></span>`).join('');
       let html = `<div class="panel liar-roll"><div class="ls-title">🔀 各自摇骰 · 已摇 ${g.rolledCount}/${n}</div><div class="roll-chips">${chips}</div>`;
       if (!g.yourRolled) {
-        html += `<div class="act-zone"><div class="az-title">🎲 轮到你了</div><button class="btn primary big wide" data-act="roll">摇骰子（摇完私密看）</button></div>`;
+        html += cupStage({ state: 'idle', caption: '🎲 轮到你了', btn: SHAKE_BTN, hint: '点红色「摇」按钮，摇你的 5 粒骰子（摇完私密看，别给旁边兄弟瞄到）' });
+      } else if ((C.U.cup || 'lifted') === 'shaking') {
+        html += cupStage({ state: 'shaking', caption: '🥁 骰盅摇起来了…', hint: '马上揭盅，别给旁边兄弟偷看' });
       } else {
-        html += yourDicePanel(g.yourDice) + waitBox('已摇好，等其他人摇完…');
+        html += cupStage({ state: 'lifted', inner: yourDicePanel(g.yourDice, '🔓 已揭盅 · 你的骰子（别给旁边看）') });
+        html += waitBox('已摇好，等其他人摇完…');
       }
       if (C.isHost && g.rolledCount < n) html += `<button class="link-btn" data-act="forceRoll">不等了，直接开始叫骰</button>`;
       html += `</div>`;
