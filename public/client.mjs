@@ -815,11 +815,15 @@ function handleUi(name, el) {
     case 'askEndGame':
       openSheet({ type: 'confirm', title: '结束本局？', text: '所有人会回到大厅，罚酒榜保留。', okLabel: '结束本局', danger: false, kind: 'endGame' });
       return;
+    case 'askNextRound':
+      openSheet({ type: 'confirm', title: '直接开下一局？', text: '当前这一局会立刻结束，换成全新的一局重新开始（罚酒榜分数保留）。线下已经玩完这一轮、懒得在手机上走完流程时点这里，任意玩家都能点。', okLabel: '开下一局', danger: false, kind: 'nextGame' });
+      return;
     case 'confirmOk': {
       const sh = S.sheet; if (!sh) return;
       const kind = sh.kind; const id = sh.id;
       closeSheet();
       if (kind === 'endGame') send({ t: 'endGame' });
+      else if (kind === 'nextGame') send({ t: 'act', a: 'nextGame' });
       else if (kind === 'leave') send({ t: 'leave' });
       else if (kind === 'kick') send({ t: 'kick', id });
       else if (kind === 'resetScores') send({ t: 'resetScores' });
