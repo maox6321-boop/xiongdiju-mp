@@ -1165,3 +1165,7 @@ button.mm-opt:active { transform: scale(.985); border-color: rgba(224, 169, 56, 
 .soup-k.no { color: #ffab94; border-color: rgba(226, 75, 44, .6); background: rgba(226, 75, 44, .14); }
 .soup-k.na { color: var(--muted); background: rgba(244, 226, 196, .06); }
 .soup-k.both { color: var(--gold-l); border-color: rgba(224, 169, 56, .6); background: rgba(224, 169, 56, .15); }
+/* 通用「直接开下一局」按钮：所有游戏底部都有 */
+.next-bar { margin: 22px 14px 4px; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.next-bar .btn { min-height: 46px; font-size: 15px; }
+.next-bar .mini-note { margin: 0; text-align: center; font-size: 11.5px; line-height: 1.5; }
