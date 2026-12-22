@@ -2014,8 +2014,10 @@ export function renderGame(C) {
   const ui = UI[g.id];
   let active = [];
   try { active = ui.active ? ui.active(g) || [] : []; } catch (e) {}
-  return playerStrip(C, active) + `<div class="game-body">${ui.render(C)}</div>`;
+  return playerStrip(C, active) + `<div class="game-body">${ui.render(C)}</div>` + NEXT_BAR;
 }
+// 通用「直接开下一局」：所有游戏底部都有，任意玩家都能点，不用把当前这一局在手机上走完（服务端 action: nextGame）
+const NEXT_BAR = `<div class="next-bar"><button class="btn ghost wide" data-ui="askNextRound">⏭ 直接开下一局</button><p class="mini-note">线下已经玩完这一轮？不用等手机流程走完，任意玩家点这里就能立刻重新开一局（罚酒榜分数保留）。</p></div>`;
 export function gameOnState(C) {
   const g = C.g;
   if (!g || !UI[g.id]) return;
