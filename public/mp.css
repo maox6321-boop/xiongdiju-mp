@@ -1130,3 +1130,38 @@ button.mm-opt:active { transform: scale(.985); border-color: rgba(224, 169, 56, 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ============ 内置 AI 主持人（AI 汤主 / AI 拍卖师 / AI 主持 / AI 法官） ============ */
+.ai-bar {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin: 0 0 10px; padding: 10px 12px; border-radius: 16px;
+  background: linear-gradient(170deg, rgba(91, 143, 217, .22), rgba(36, 28, 22, .92) 78%);
+  border: 1.5px solid rgba(91, 143, 217, .55);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .22);
+}
+.ai-badge {
+  flex: none; font-size: 12px; font-weight: 900; letter-spacing: .5px;
+  padding: 3px 8px; border-radius: 99px; white-space: nowrap;
+  background: linear-gradient(180deg, #7fb2ff, #5b8fd9); color: #0b1830;
+}
+.ai-msg { font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #e3ecfb; overflow-wrap: anywhere; }
+.lg-ai {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 99px;
+  font-size: 10px; font-weight: 800; vertical-align: 2px;
+  background: rgba(91, 143, 217, .22); color: #a9c8ff; border: 1px solid rgba(91, 143, 217, .5);
+}
+/* 海龟汤 AI 汤主：提问输入与问答记录 */
+.soup-ask { border-color: rgba(91, 143, 217, .45); background: linear-gradient(170deg, rgba(91, 143, 217, .14), #15161b 78%); }
+.soup-input-row { display: flex; gap: 8px; align-items: stretch; }
+.soup-input-row .txt-in { flex: 1 1 auto; min-width: 0; }
+.soup-send { flex: none; padding-left: 16px; padding-right: 16px; white-space: nowrap; }
+.soup-chat { display: flex; flex-direction: column; gap: 8px; }
+.soup-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: rgba(244, 226, 196, .045); }
+.soup-q { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.soup-q b { color: var(--gold-l); }
+.soup-a { display: flex; }
+.soup-k { font-size: 12.5px; font-weight: 900; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line2); }
+.soup-k.yes { color: #9ee6c9; border-color: rgba(63, 165, 143, .6); background: rgba(63, 165, 143, .14); }
+.soup-k.no { color: #ffab94; border-color: rgba(226, 75, 44, .6); background: rgba(226, 75, 44, .14); }
+.soup-k.na { color: var(--muted); background: rgba(244, 226, 196, .06); }
+.soup-k.both { color: var(--gold-l); border-color: rgba(224, 169, 56, .6); background: rgba(224, 169, 56, .15); }
