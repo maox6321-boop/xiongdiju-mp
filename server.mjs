@@ -522,7 +522,10 @@ function handleMessage(ws, msg) {
       const srv = GAME_SRV[id];
       if (!srv) return sendJson(ws, { t: 'error', msg: '这款游戏暂时不可用' });
       clearRoomTimers(room);
-      room.game = Object.assign({ id }, srv.init(room, ctx));
+      // 保留 init 返回的对象本身作为房间游戏状态（AI 主持人在 init 里挂的定时器闭包引用同一对象）
+      const g = srv.init(room, ctx);
+      g.id = id;
+      room.game = g;
       room.phase = 'game';
       broadcast(room);
       return;
