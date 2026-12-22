@@ -562,7 +562,7 @@ function renderLobby() {
     const need = n < g.min ? `还差 ${g.min - n} 人` : (n > g.max ? `最多 ${g.max} 人` : '');
     return `<button class="lg-card ${selected ? 'sel' : ''} ${ok ? '' : 'lock'}" data-ui="pickGame" data-game="${g.id}" style="--c1:${g.color};--c2:${g.color2}">
       <div class="lg-ic">${g.icon}</div>
-      <div class="lg-info"><div class="lg-title">${esc(g.title)}</div><div class="lg-meta">${g.min}–${g.max} 人 · ${esc(g.time)}</div>${need ? `<div class="lg-need">${esc(need)}</div>` : ''}</div>
+      <div class="lg-info"><div class="lg-title">${esc(g.title)}${g.aiHost ? `<span class="lg-ai">🤖 ${esc(g.aiHost)}</span>` : ''}</div><div class="lg-meta">${g.min}–${g.max} 人 · ${esc(g.time)}</div>${need ? `<div class="lg-need">${esc(need)}</div>` : ''}</div>
       <div class="lg-radio">${selected ? '✓' : (isHost ? '' : '?')}</div>
     </button>`;
   }).join('');
