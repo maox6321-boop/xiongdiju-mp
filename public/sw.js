@@ -1,7 +1,7 @@
 // 兄弟局 · Service Worker —— 让“添加到主屏幕”后可秒开、断网也能打开页面外壳
 // 策略：只在页面正常加载资源时顺手缓存（缓存优先 + 后台更新），不在安装时批量预抓取，
 //       避免首次打开/对局中占用隧道连接；/api/*、/ws、/healthz 永远直连网络，不经过缓存。
-const VERSION = 'xjd-shell-v3';
+const VERSION = 'xjd-shell-v4';
 const CORE = ['/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
